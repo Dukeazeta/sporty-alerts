@@ -3,8 +3,8 @@ markets, odds and booking codes are shared with SportyBet) (runs on GitHub Actio
 
 1. Misprices: SportyBet prices that beat Pinnacle's no-vig fair price by MIN_EDGE or more
    (direct Pinnacle match only, no unders / GG No). Each alert comes with a one-leg booking code.
-2. Quirky markets: watched special markets (e.g. Both Teams to Receive a Card) as they appear,
-   and any market type never seen before on SportyBet, in either event feed.
+2. Quirky markets: rare market types (on <=20% of big games, list in rare_markets.json) as they open on
+   big games within 36h, highlighted specials with odds, and any market type never seen before.
 
 Alerts go to Telegram. Secret: TELEGRAM_BOT_TOKEN (TELEGRAM_CHAT_ID optional: without it the bot
 locks onto the first private chat that messaged it and keeps that in its saved state).
@@ -202,40 +202,73 @@ def upcoming_soccer(hours):
     return list(ev.values())
 
 
+RARE = json.load(open(os.path.join(HERE, 'rare_markets.json'), encoding='utf-8'))['rare']
+CATS = [('Cards', ('Card', 'Booking', 'Sending Off', 'Sent Off')), ('Saves', ('Save',)),
+        ('Throw-ins', ('Throw',)), ('Goal kicks', ('Goal Kick',)), ('Posts/crossbars', ('Post',)),
+        ('Tackles', ('Tackle',)), ('Subs', ('Substitut',)), ('Offsides', ('Offside',)),
+        ('Fouls', ('Foul',)), ('Shots', ('Shot',)), ('Corners', ('Corner',)),
+        ('Scorer combos', ('Goalscorer &',)), ('Player duels', ('Most ',)),
+        ('Goal type', ('Header', 'Free-Kick', 'Outside', 'left foot', 'right foot', 'Penalty')),
+        ('Player props', ('Player', 'To Score', 'to score', 'Assist', 'Passes'))]
+
+
+def cat_of(name):
+    for c, keys in CATS:
+        if any(k in name for k in keys):
+            return c
+    return 'Other'
+
+
 def quirky_msgs(st):
+    """Rare markets (on <=20% of big games, see rare_markets.json) as they open, one digest per run."""
     games = upcoming_soccer(QUIRKY_HOURS)
     print('quirky scan games', len(games))
     known = set(st['known_mids'])
     first_run = not known
     new_types = {}
-    watch_hits = []
+    blocks = []
 
     def feeds(g):
-        out = {}
-        for pid in (1,):
+        ms = []
+        for pid in (1, 3):
             try:
                 d = get_json('https://www.football.com/api/ng/factsCenter/event?eventId='
                              + urllib.parse.quote(g['eid']) + f'&productId={pid}')['data']
-                out[pid] = d.get('markets', []) or []
+                ms += [(pid, m) for m in d.get('markets', []) or []]
             except Exception:
-                out[pid] = []
-        return g, out
-    with cf.ThreadPoolExecutor(8) as ex:
-        for g, out in ex.map(feeds, games):
-            for pid, ms in out.items():
-                for m in ms:
-                    mid = str(m['id'])
-                    name = m.get('desc') or m.get('name') or ''
-                    if mid not in known and mid not in LIVE_NOISE:
-                        new_types.setdefault(mid, (name, g, pid))
-                    if mid in WATCH and mid not in SKIP_WATCH and pid == 1:
-                        wk = f"{g['eid']}|{mid}"
-                        if wk not in st['watch_sent']:
-                            outs = ', '.join(f"{o['desc']} {o.get('odds')}" for o in m.get('outcomes', [])[:6] if o.get('odds'))
-                            watch_hits.append((g, mid, name, outs))
-                            st['watch_sent'][wk] = time.time()
+                pass
+        return g, ms
+    with cf.ThreadPoolExecutor(6) as ex:
+        for g, ms in sorted(ex.map(feeds, games), key=lambda x: x[0]['t']):
+            fresh = {}
+            for pid, m in ms:
+                mid = str(m['id'])
+                name = (m.get('desc') or m.get('name') or '').strip()
+                if mid not in known and mid not in LIVE_NOISE:
+                    new_types.setdefault(mid, (name, g, pid))
                 known.add(mid)
-    # pre-match feed: reuse the event files the misprice scan already downloaded
+                if (mid in RARE or mid in WATCH) and mid not in SKIP_WATCH and mid not in LIVE_NOISE:
+                    wk = f"{g['eid']}|{mid}"
+                    if wk not in st['watch_sent'] and mid not in fresh:
+                        fresh[mid] = (name, m)
+            if not fresh:
+                continue
+            for mid in fresh:
+                st['watch_sent'][f"{g['eid']}|{mid}"] = time.time()
+            by = {}
+            for mid, (name, m) in fresh.items():
+                by.setdefault(cat_of(name), []).append(name)
+            lines = [f"{wat(g['t'])} {g['h']} v {g['a']} ({g['tour']}): {len(fresh)} rare market(s)"]
+            for mid, (name, m) in fresh.items():
+                if mid in WATCH:
+                    outs = ', '.join(f"{o['desc']} {o.get('odds')}" for o in m.get('outcomes', [])[:4] if o.get('odds'))
+                    lines.append(f"  * {name}: {outs}")
+            lines.append('  ' + ', '.join(f"{c} {len(set(n))}" for c, n in sorted(by.items(), key=lambda kv: -len(kv[1]))))
+            odd = [n for c, ns in by.items() if c in ('Other', 'Goal type', 'Scorer combos', 'Subs', 'Saves') for n in ns]
+            if odd:
+                lines.append('  e.g. ' + '; '.join(sorted(set(odd))[:5]))
+            blocks.append('\n'.join(lines))
+    # pre-match files from the misprice scan also feed the new-type detector
     import glob
     for f in glob.glob(os.path.join(WORK, '*', 'ev', '*.json')):
         try:
@@ -258,13 +291,8 @@ def quirky_msgs(st):
         lines = [f"- {name} (id {mid}, {'live' if pid == 1 else 'pre-match'} feed) e.g. "
                  f"{g['h']} v {g['a']}, {wat(g['t'])}" for mid, (name, g, pid) in new_types.items()]
         msgs.append('NEW MARKET TYPE on SportyBet\n' + '\n'.join(lines))
-    if watch_hits:
-        watch_hits.sort(key=lambda x: x[0]['t'])
-        by = {}
-        for g, mid, name, outs in watch_hits:
-            by.setdefault(name, []).append(f"- {wat(g['t'])} {g['h']} v {g['a']} ({g['tour']}): {outs}")
-        for name, lines in by.items():
-            msgs.append(f"QUIRKY: {name} now open on {len(lines)} game(s)\n" + '\n'.join(lines))
+    if blocks:
+        msgs.append('QUIRKY MARKETS OPEN\n\n' + '\n\n'.join(blocks))
     return msgs
 
 
