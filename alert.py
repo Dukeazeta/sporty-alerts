@@ -316,7 +316,9 @@ def main():
     health(st, ok)
     if ST.get('chat_id'):
         st['chat_id'] = ST['chat_id']
-    save_state(st)
+    # Until Telegram works, keep nothing as "already sent", so the first real run sends everything.
+    if DRY or ST.get('chat_id') or os.environ.get('TELEGRAM_CHAT_ID'):
+        save_state(st)
     print(f'done: {len(msgs)} message(s)')
 
 
