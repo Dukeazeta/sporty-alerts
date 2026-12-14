@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    inputs:
+      sample:
+        description: 'Send a formatting preview instead of a normal scan'
+        type: boolean
+        default: false
 concurrency:
   group: scan
   cancel-in-progress: false
@@ -27,7 +32,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python alert.py
+        run: python alert.py ${{ inputs.sample && '--sample' || '' }}
       - name: Save state
         if: always()
         uses: actions/cache/save@v4

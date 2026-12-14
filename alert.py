@@ -11,6 +11,7 @@ locks onto the first private chat that messaged it and keeps that in its saved s
 Local test without sending: python alert.py --dry
 """
 import concurrent.futures as cf
+import html
 import json
 import os
 import subprocess
@@ -53,6 +54,13 @@ MAJOR_CATS = ('England', 'Spain', 'Italy', 'Germany', 'France', 'Netherlands', '
               'International Clubs', 'Mexico', 'Turkey', 'Saudi Arabia', 'USA')
 
 ST = {}
+
+SPORT_ICON = {'soccer': '⚽', 'basketball': '🏀', 'tennis': '🎾'}
+
+
+def e(x):
+    return html.escape(str(x), quote=False)
+
 
 WAT = 3600  # Lagos is UTC+1, no DST
 
@@ -97,8 +105,16 @@ def tg(text):
     if not tok or not chat:
         print('Telegram not set up yet (token missing, or nobody has messaged the bot); message not sent.')
         return
-    for chunk in [text[i:i + 3900] for i in range(0, len(text), 3900)]:
-        data = urllib.parse.urlencode({'chat_id': chat, 'text': chunk,
+    chunks, cur = [], ''
+    for para in text.split('\n\n'):
+        if cur and len(cur) + len(para) + 2 > 3800:
+            chunks.append(cur)
+            cur = para
+        else:
+            cur = cur + '\n\n' + para if cur else para
+    chunks.append(cur)
+    for chunk in chunks:
+        data = urllib.parse.urlencode({'chat_id': chat, 'text': chunk, 'parse_mode': 'HTML',
                                        'disable_web_page_preview': 'true'}).encode()
         try:
             urllib.request.urlopen(f'https://api.telegram.org/bot{tok}/sendMessage', data, timeout=30)
@@ -163,16 +179,17 @@ def misprice_msgs(st):
                 code = sbt.book([dict(eventId=x['eid'], marketId=x['mid'],
                                       specifier=x.get('spec') or '', outcomeId=x['oid'])])
             except Exception:
-                code = '(booking failed)'
+                code = ''
             edge = (x['ev'] - 1) * 100
-            warn = '\n!! Edge looks too big, double check the game and line before playing.' if edge >= SUSPECT_EDGE * 100 else ''
+            warn = '\n\n⚠️ <i>Edge looks too big. Double check the game and line first.</i>' if edge >= SUSPECT_EDGE * 100 else ''
+            code_line = f"🎟 Code: <code>{e(code)}</code>" if code else '🎟 Code: booking failed'
             msgs.append(
-                f"MISPRICE {edge:+.1f}% | {sport}\n"
-                f"{wat(x['t'])} WAT | {x['tour']}\n"
-                f"{x['h']} v {x['a']}\n"
-                f"{x['mdesc']}: {x['desc']} @ {x['odds']:.2f}\n"
-                f"Pinnacle fair {x.get('fair_odds') or '-'} ({x['fair'] * 100:.0f}% win)\n"
-                f"Code: {code}{warn}")
+                f"🔥 <b>MISPRICE {edge:+.1f}%</b>  {SPORT_ICON.get(sport, '')}\n\n"
+                f"<b>{e(x['h'])} v {e(x['a'])}</b>\n"
+                f"{e(x['tour'])} · {wat(x['t'])}\n\n"
+                f"Pick: <b>{e(x['mdesc'])}: {e(x['desc'])}</b>\n"
+                f"Odds: <b>{x['odds']:.2f}</b>  (fair {x.get('fair_odds') or '-'}, {x['fair'] * 100:.0f}% win)\n"
+                f"{code_line}{warn}")
             st['sent'][key] = now
     return msgs
 
@@ -258,15 +275,15 @@ def quirky_msgs(st):
             by = {}
             for mid, (name, m) in fresh.items():
                 by.setdefault(cat_of(name), []).append(name)
-            lines = [f"{wat(g['t'])} {g['h']} v {g['a']} ({g['tour']}): {len(fresh)} rare market(s)"]
+            lines = [f"<b>{e(g['h'])} v {e(g['a'])}</b>", f"{e(g['tour'])} · {wat(g['t'])} · {len(fresh)} rare markets"]
             for mid, (name, m) in fresh.items():
                 if mid in WATCH:
                     outs = ', '.join(f"{o['desc']} {o.get('odds')}" for o in m.get('outcomes', [])[:4] if o.get('odds'))
-                    lines.append(f"  * {name}: {outs}")
-            lines.append('  ' + ', '.join(f"{c} {len(set(n))}" for c, n in sorted(by.items(), key=lambda kv: -len(kv[1]))))
+                    lines.append(f"⭐ {e(name)}: <b>{e(outs)}</b>")
+            lines.append(' · '.join(f"{c} {len(set(n))}" for c, n in sorted(by.items(), key=lambda kv: -len(kv[1]))))
             odd = [n for c, ns in by.items() if c in ('Other', 'Goal type', 'Scorer combos', 'Subs', 'Saves') for n in ns]
             if odd:
-                lines.append('  e.g. ' + '; '.join(sorted(set(odd))[:5]))
+                lines.append('<i>e.g. ' + e('; '.join(sorted(set(odd))[:5])) + '</i>')
             blocks.append('\n'.join(lines))
     # pre-match files from the misprice scan also feed the new-type detector
     import glob
@@ -285,14 +302,13 @@ def quirky_msgs(st):
     st['known_mids'] = sorted(known)
     msgs = []
     if first_run:
-        msgs.append(f"Alert bot is live. Learned {len(known)} SportyBet market types; "
-                    "from now on any new type gets flagged.")
+        msgs.append(f"✅ <b>Alert bot is live</b>\nLearned {len(known)} SportyBet market types. Any new type gets flagged.")
     elif new_types:
-        lines = [f"- {name} (id {mid}, {'live' if pid == 1 else 'pre-match'} feed) e.g. "
-                 f"{g['h']} v {g['a']}, {wat(g['t'])}" for mid, (name, g, pid) in new_types.items()]
-        msgs.append('NEW MARKET TYPE on SportyBet\n' + '\n'.join(lines))
+        lines = [f"• <b>{e(name)}</b> (id {mid}, {'live' if pid == 1 else 'pre-match'} feed)\n"
+                 f"  {e(g['h'])} v {e(g['a'])} · {wat(g['t'])}" for mid, (name, g, pid) in new_types.items()]
+        msgs.append('🆕 <b>NEW MARKET TYPE</b>\n\n' + '\n'.join(lines))
     if blocks:
-        msgs.append('QUIRKY MARKETS OPEN\n\n' + '\n\n'.join(blocks))
+        msgs.append(f'🃏 <b>QUIRKY MARKETS OPEN</b> ({len(blocks)} game{"s" if len(blocks) > 1 else ""})\n\n' + '\n\n'.join(blocks))
     return msgs
 
 
@@ -300,18 +316,18 @@ def health(st, ok):
     now = time.time()
     if ok:
         if st.get('errors', 0) >= 3:
-            tg('Alert bot recovered, scanning again.')
+            tg('✅ <b>Alert bot recovered</b>, scanning again.')
         st['errors'] = 0
         st['last_ok'] = now
         day = wat(now, '%Y-%m-%d')
         if wat(now, '%H') == '08' and st.get('hb_day') != day:
-            tg(f"Alert bot alive. {len(st['known_mids'])} market types known, "
-               f"{len(st['sent'])} misprices alerted in the last 3 days.")
+            tg(f"☀️ <b>Alert bot alive</b>\n{len(st['known_mids'])} market types known · "
+               f"{len(st['sent'])} misprices alerted in the last 3 days")
             st['hb_day'] = day
     else:
         st['errors'] = st.get('errors', 0) + 1
         if st['errors'] == 3:
-            tg('Alert bot: SportyBet or Pinnacle failed 3 runs in a row. It keeps trying.')
+            tg('⚠️ <b>Alert bot problem</b>\nSportyBet or Pinnacle failed 3 runs in a row. It keeps trying.')
 
 
 def main():
@@ -325,6 +341,19 @@ def main():
         return
     st = load_state()
     ST.update(st)
+    if '--sample' in sys.argv:
+        # Formatting preview: real quirky digest (dedupe ignored) + a labelled example misprice.
+        tmp = dict(st, watch_sent={}, known_mids=st['known_mids'] or ['x'])
+        q = [m for m in quirky_msgs(tmp) if 'QUIRKY' in m]
+        if q:
+            tg('🧪 <i>Format preview, real data:</i>\n\n' + q[0])
+        tg("🧪 <i>Format preview, made-up example:</i>\n\n"
+           "🔥 <b>MISPRICE +6.4%</b>  ⚽\n\n<b>Hull City v Tottenham</b>\nPremier League · Mon 21:00\n\n"
+           "Pick: <b>1X2: Draw</b>\nOdds: <b>3.90</b>  (fair 3.67, 27% win)\n🎟 Code: <code>ABC123</code>")
+        if ST.get('chat_id'):
+            st['chat_id'] = ST['chat_id']
+            save_state(st)
+        return
     ok = True
     msgs = []
     try:
