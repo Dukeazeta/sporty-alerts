@@ -6,9 +6,9 @@ markets, odds and booking codes are shared with SportyBet) (runs on GitHub Actio
 2. Quirky markets: watched special markets (e.g. Both Teams to Receive a Card) as they appear,
    and any market type never seen before on SportyBet, in either event feed.
 
-Alerts go to Telegram. Secrets come from env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
+Alerts go to Telegram. Secret: TELEGRAM_BOT_TOKEN (TELEGRAM_CHAT_ID optional: without it the bot
+locks onto the first private chat that messaged it and keeps that in its saved state).
 Local test without sending: python alert.py --dry
-Find your chat id after messaging the bot: python alert.py --chatid
 """
 import concurrent.futures as cf
 import json
@@ -52,6 +52,8 @@ MAJOR = ('Premier League', 'LaLiga', 'Serie A', 'Bundesliga', 'Ligue 1', 'Erediv
 MAJOR_CATS = ('England', 'Spain', 'Italy', 'Germany', 'France', 'Netherlands', 'Portugal', 'International',
               'International Clubs', 'Mexico', 'Turkey', 'Saudi Arabia', 'USA')
 
+ST = {}
+
 WAT = 3600  # Lagos is UTC+1, no DST
 
 
@@ -78,9 +80,22 @@ def tg(text):
     if DRY:
         print('----- TELEGRAM (dry) -----\n' + text + '\n')
         return
-    tok, chat = os.environ.get('TELEGRAM_BOT_TOKEN'), os.environ.get('TELEGRAM_CHAT_ID')
+    tok = os.environ.get('TELEGRAM_BOT_TOKEN')
+    chat = os.environ.get('TELEGRAM_CHAT_ID') or ST.get('chat_id')
+    if tok and not chat:
+        # First run after setup: lock onto the first private chat that messaged the bot.
+        # (Never printed: Actions logs are public.)
+        try:
+            d = json.load(urllib.request.urlopen(f'https://api.telegram.org/bot{tok}/getUpdates', timeout=30))
+            for u in d.get('result', []):
+                c = (u.get('message') or {}).get('chat') or {}
+                if c.get('type') == 'private':
+                    chat = ST['chat_id'] = c['id']
+                    break
+        except Exception as e:
+            print('Telegram getUpdates failed:', type(e).__name__)
     if not tok or not chat:
-        print('Telegram secrets missing; message not sent:\n' + text)
+        print('Telegram not set up yet (token missing, or nobody has messaged the bot); message not sent.')
         return
     for chunk in [text[i:i + 3900] for i in range(0, len(text), 3900)]:
         data = urllib.parse.urlencode({'chat_id': chat, 'text': chunk,
@@ -281,6 +296,7 @@ def main():
                 print('chat id:', c.get('id'), c.get('first_name') or c.get('title'))
         return
     st = load_state()
+    ST.update(st)
     ok = True
     msgs = []
     try:
@@ -298,6 +314,8 @@ def main():
     for m in msgs:
         tg(m)
     health(st, ok)
+    if ST.get('chat_id'):
+        st['chat_id'] = ST['chat_id']
     save_state(st)
     print(f'done: {len(msgs)} message(s)')
 
