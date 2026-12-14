@@ -1,4 +1,5 @@
-"""24/7 SportyBet alert scanner (runs on GitHub Actions every 15 minutes).
+"""24/7 SportyBet alert scanner (reads the same Sporty API through football.com, which GitHub's servers can reach;
+markets, odds and booking codes are shared with SportyBet) (runs on GitHub Actions every 15 minutes).
 
 1. Misprices: SportyBet prices that beat Pinnacle's no-vig fair price by MIN_EDGE or more
    (direct Pinnacle match only, no unders / GG No). Each alert comes with a one-leg booking code.
@@ -168,7 +169,7 @@ def upcoming_soccer(hours):
 
     def page(p):
         try:
-            return get_json('https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents'
+            return get_json('https://www.football.com/api/ng/factsCenter/pcUpcomingEvents'
                             f'?sportId=sr%3Asport%3A1&marketId=1&pageSize=100&pageNum={p}')['data']['tournaments']
         except Exception:
             return []
@@ -198,7 +199,7 @@ def quirky_msgs(st):
         out = {}
         for pid in (1,):
             try:
-                d = get_json('https://www.sportybet.com/api/ng/factsCenter/event?eventId='
+                d = get_json('https://www.football.com/api/ng/factsCenter/event?eventId='
                              + urllib.parse.quote(g['eid']) + f'&productId={pid}')['data']
                 out[pid] = d.get('markets', []) or []
             except Exception:
@@ -283,9 +284,10 @@ def main():
     ok = True
     msgs = []
     try:
-        get_json('https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents'
-                 '?sportId=sr%3Asport%3A1&marketId=1&pageSize=1&pageNum=1')['data']
-    except Exception:
+        get_json('https://www.football.com/api/ng/factsCenter/pcUpcomingEvents'
+                 '?sportId=sr%3Asport%3A1&marketId=1&pageSize=1&pageNum=1')['data']['tournaments']
+    except Exception as e:
+        print('health check failed:', e)
         ok = False
     if ok:
         msgs += misprice_msgs(st)

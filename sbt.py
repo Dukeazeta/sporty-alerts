@@ -3,8 +3,8 @@ Usage: python3 sbt.py scan "2026-11-16 23:00" "2026-11-17 06:00" [workdir]
 """
 import json,re,unicodedata,time,subprocess,os,math,glob,sys,concurrent.futures as cf
 UA='User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36'
-SH=['-H',UA,'-H','Accept: application/json','-H','clientid: web','-H','operid: 2','-H','platform: web','-H','Referer: https://www.sportybet.com/ng/']
-PH=SH+['-H','Content-Type: application/json','-H','Origin: https://www.sportybet.com']
+SH=['-H',UA,'-H','Accept: application/json','-H','clientid: web','-H','operid: 2','-H','platform: web','-H','Referer: https://www.football.com/ng/']
+PH=SH+['-H','Content-Type: application/json','-H','Origin: https://www.football.com']
 def curl(url,out=None,extra=()):
     a=['curl','-s','--compressed','-m','40',url,*SH,*extra]
     if out: a+=['-o',out]
@@ -25,10 +25,10 @@ def flex(legs,misses):
     x=max(0.8,sum(l['odds']**2*l['p'] for l in legs)/sum(l['odds'] for l in legs))
     E=min(x,C**(1.0*(1-x))); return E/C,C
 def book(sel):
-    out=subprocess.run(['curl','-s','--compressed','-X','POST','https://www.sportybet.com/api/ng/orders/share',*PH,'--data',json.dumps({'selections':sel})],capture_output=True,text=True).stdout
+    out=subprocess.run(['curl','-s','--compressed','-X','POST','https://www.football.com/api/ng/orders/share',*PH,'--data',json.dumps({'selections':sel})],capture_output=True,text=True).stdout
     return json.loads(out)['data']['shareCode']
 def load(code):
-    d=json.loads(curl(f'https://www.sportybet.com/api/ng/orders/share/{code}'))['data']
+    d=json.loads(curl(f'https://www.football.com/api/ng/orders/share/{code}'))['data']
     return [dict(eid=ev['eventId'],t=ev['estimateStartTime'],name=f"{ev['homeTeamName']} v {ev['awayTeamName']}",mk=m['desc'],spec=m.get('specifier',''),desc=o['desc'],odds=float(o['odds']),p=float(o.get('probability') or 0),active=o.get('isActive')!=0 and m.get('status')==0,win=o.get('isWinning'),refund=o.get('refundFactor'),status=ev.get('matchStatus'),score=ev.get('setScore','')) for ev in d['outcomes'] for m in ev['markets'] for o in m['outcomes']]
 def parse_form(lst):
     r=[]
@@ -41,7 +41,7 @@ def scan(t0,t1,wd,only=None):
     os.makedirs(wd+'/ev',exist_ok=True); os.makedirs(wd+'/fm',exist_ok=True); os.chdir(wd)
     a=time.mktime(time.strptime(t0,'%Y-%m-%d %H:%M')); b=time.mktime(time.strptime(t1,'%Y-%m-%d %H:%M'))
     with cf.ThreadPoolExecutor(12) as ex:
-        list(ex.map(lambda n: curl(f'https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=sr%3Asport%3A1&marketId=1&pageSize=100&pageNum={n}',f'p{n}.json'),range(1,int(os.environ.get('SBT_PAGES','14')))))
+        list(ex.map(lambda n: curl(f'https://www.football.com/api/ng/factsCenter/pcUpcomingEvents?sportId=sr%3Asport%3A1&marketId=1&pageSize=100&pageNum={n}',f'p{n}.json'),range(1,int(os.environ.get('SBT_PAGES','14')))))
     days=sorted({time.strftime('%Y%m%d',time.gmtime(x)) for x in (a,b)})
     fmm=[]
     for dday in days:
@@ -69,7 +69,7 @@ def scan(t0,t1,wd,only=None):
     def get(o):
         f1=f"fm/{o['fm']}.json"; f2="ev/"+o['eid'].replace(':','_')+".json"
         if not os.path.exists(f1): subprocess.run(['curl','-s','--compressed','-m','25',f"https://www.fotmob.com/api/data/matchDetails?matchId={o['fm']}",'-H',UA,'-o',f1])
-        if not os.path.exists(f2): subprocess.run(['curl','-s','--compressed','-m','25','--get','https://www.sportybet.com/api/ng/factsCenter/event','--data-urlencode','eventId='+o['eid'],'--data-urlencode','productId=3',*SH,'-o',f2])
+        if not os.path.exists(f2): subprocess.run(['curl','-s','--compressed','-m','25','--get','https://www.football.com/api/ng/factsCenter/event','--data-urlencode','eventId='+o['eid'],'--data-urlencode','productId=3',*SH,'-o',f2])
     with cf.ThreadPoolExecutor(6) as ex: list(ex.map(get,P))
     rows=[]
     for o in P:
@@ -124,7 +124,7 @@ if __name__=='__main__' and sys.argv[1]=='scan':
 
 # --- Multi-bet bonus (decoded from betslip-store.*.js, 19 Nov 2026) ---
 def bonus_plan():
-    d=json.loads(curl('https://www.sportybet.com/api/ng/promotion/v2/bonus/plans/valid'))['data']
+    d=json.loads(curl('https://www.football.com/api/ng/promotion/v2/bonus/plans/valid'))['data']
     plan=d['entityList'][0]
     ratios={r['qualifyingSelections']:(r['min']/1e4,r['max']/1e4) for r in plan['bonusRatios']}
     factors={}

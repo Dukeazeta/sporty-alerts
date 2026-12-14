@@ -66,7 +66,7 @@ def main():
 
     def fetch_page(n):
         url = (
-            f'https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents'
+            f'https://www.football.com/api/ng/factsCenter/pcUpcomingEvents'
             f'?sportId={enc_sid}&marketId={list_mid}&pageSize=100&pageNum={n}'
         )
         sbt.curl(url, f'p{n}.json')
@@ -110,7 +110,7 @@ def main():
         subprocess.run(
             [
                 'curl', '-s', '--compressed', '-m', '25', '--get',
-                'https://www.sportybet.com/api/ng/factsCenter/event',
+                'https://www.football.com/api/ng/factsCenter/event',
                 '--data-urlencode', 'eventId=' + o['eid'],
                 '--data-urlencode', 'productId=3',
                 *sbt.SH, '-o', f,
