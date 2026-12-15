@@ -1,0 +1,35 @@
+name: live
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: 'How many hours to watch (max 5.8)'
+        default: '3'
+      maxwin:
+        description: "Each game's first N windows"
+        default: '3'
+concurrency:
+  group: live
+  cancel-in-progress: true
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      TZ: Africa/Lagos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore saved Telegram chat
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-live-${{ github.run_id }}
+          restore-keys: state-
+      - name: Watch live windows and send codes
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -u livebook.py --watch --every 1 --telegram --hello --maxwin "${{ inputs.maxwin }}" --hours "${{ inputs.hours }}"
