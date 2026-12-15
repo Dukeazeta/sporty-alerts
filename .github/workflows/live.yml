@@ -1,16 +1,24 @@
 name: live
+# Runs forever: each run watches for ~5.8 h (GitHub's limit is 6 h), then starts the next one.
+# To stop it: cancel the running "live" run in the Actions tab.
 on:
   workflow_dispatch:
     inputs:
-      hours:
-        description: 'How many hours to watch (max 5.8)'
-        default: '3'
       maxwin:
         description: "Each game's first N windows"
         default: '3'
+      hours:
+        description: 'Hours per run before it restarts itself (max 5.8)'
+        default: '5.8'
+      chained:
+        description: 'Set automatically when a run restarts itself'
+        default: 'false'
 concurrency:
   group: live
   cancel-in-progress: true
+permissions:
+  actions: write
+  contents: read
 jobs:
   live:
     runs-on: ubuntu-latest
@@ -32,4 +40,10 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python -u livebook.py --watch --every 1 --telegram --hello --maxwin "${{ inputs.maxwin }}" --hours "${{ inputs.hours }}"
+          HELLO: ${{ inputs.chained != 'true' && '--hello' || '' }}
+        run: python -u livebook.py --watch --every 1 --telegram --nostopmsg $HELLO --maxwin "${{ inputs.maxwin }}" --hours "${{ inputs.hours }}"
+      - name: Start the next run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run live --ref "${{ github.ref_name }}" -f maxwin="${{ inputs.maxwin }}" -f hours="${{ inputs.hours }}" -f chained=true

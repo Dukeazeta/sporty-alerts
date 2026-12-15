@@ -63,6 +63,7 @@ C = Conn()
 
 
 PENDING = []
+LIVE_MIN = {}  # eventId -> current match minute, for every live game in the feed
 
 
 def scan():
@@ -72,6 +73,10 @@ def scan():
     rows = []
     for t in d:
         for e in t['events']:
+            try:
+                LIVE_MIN[e['eventId']] = int(str(e.get('playedSeconds') or '0:0').split(':')[0])
+            except ValueError:
+                pass
             best = None
             for m in e.get('markets') or []:
                 if str(m.get('id')) != MID or m.get('status') not in (0, 2):
@@ -208,14 +213,15 @@ if __name__ == '__main__':
     MAXWIN = int(arg('--maxwin', '0'))  # 0 = no limit; else only each game's first N windows
     taken = {}  # eid -> windows already booked for that game
     booked_single = set()
+    started_scan = False
     END = time.time() + float(arg('--hours', '0')) * 3600 if '--hours' in sys.argv else None
     if TG and '--hello' in sys.argv:
-        tg_send(f"✅ <b>Live window bot started</b> on GitHub for {arg('--hours', '?')} h. "
+        tg_send(f"✅ <b>Live window bot started</b> on GitHub (runs until you cancel it in Actions). "
                 f"Codes for each game's first {MAXWIN or 'all'} windows will arrive here.")
     while True:
         if END and time.time() > END:
             print('time limit reached', flush=True)
-            if TG:
+            if TG and '--nostopmsg' not in sys.argv:
                 tg_send('⏹ Live window bot stopped (time limit). Start it again from GitHub Actions.')
                 time.sleep(10)
             break
@@ -225,6 +231,13 @@ if __name__ == '__main__':
         except Exception as ex:
             print(time.strftime('%H:%M:%S'), 'scan failed:', ex, flush=True)
             rows = None
+        if rows is not None and MAXWIN and not started_scan:
+            # On (re)start, games already past minute 8 have had their early windows: skip them,
+            # so a restart mid-match never sends that game's later windows.
+            started_scan = True
+            for eid, mn in LIVE_MIN.items():
+                if mn >= 8:
+                    taken[eid] = ['skip'] * MAXWIN
         if rows is not None and MAXWIN:
             def allowed(r):
                 t = taken.get(r['eid'], [])
