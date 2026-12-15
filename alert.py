@@ -100,8 +100,8 @@ def tg(text):
                 if c.get('type') == 'private':
                     chat = ST['chat_id'] = c['id']
                     break
-        except Exception as e:
-            print('Telegram getUpdates failed:', type(e).__name__)
+        except Exception as ex:
+            print('Telegram getUpdates failed:', type(ex).__name__)
     if not tok or not chat:
         print('Telegram not set up yet (token missing, or nobody has messaged the bot); message not sent.')
         return
@@ -118,8 +118,8 @@ def tg(text):
                                        'disable_web_page_preview': 'true'}).encode()
         try:
             urllib.request.urlopen(f'https://api.telegram.org/bot{tok}/sendMessage', data, timeout=30)
-        except Exception as e:  # never print the token
-            print('Telegram send failed:', type(e).__name__)
+        except Exception as ex:  # never print the token
+            print('Telegram send failed:', type(ex).__name__)
 
 
 def get_json(url):
@@ -167,8 +167,8 @@ def misprice_msgs(st):
     for sport in SPORTS:
         try:
             hits = scan_misprices(sport, now + 600, now + HOURS_AHEAD * 3600)
-        except Exception as e:
-            print('misprice scan failed', sport, e)
+        except Exception as ex:
+            print('misprice scan failed', sport, ex)
             continue
         for x in hits:
             key = f"{x['eid']}|{x['mid']}|{x.get('spec', '')}|{x['oid']}"
@@ -208,13 +208,13 @@ def upcoming_soccer(hours):
     with cf.ThreadPoolExecutor(8) as ex:
         for d in ex.map(page, range(1, 40)):
             for t in d:
-                for e in t['events']:
-                    st = e['estimateStartTime'] / 1000
-                    cat = e.get('sport', {}).get('category', {}).get('name', '')
+                for ev_ in t['events']:
+                    st = ev_['estimateStartTime'] / 1000
+                    cat = ev_.get('sport', {}).get('category', {}).get('name', '')
                     major = any(k in t['name'] for k in MAJOR) and (any(c in cat for c in MAJOR_CATS) or 'UEFA' in t['name'])
                     if (now + 300 < st < now + hours * 3600 and major and 'Simulated' not in cat
                             and 'SRL' not in t['name'] and 'Women' not in t['name'] and 'U21' not in t['name']):
-                        ev[e['eventId']] = dict(eid=e['eventId'], h=e['homeTeamName'], a=e['awayTeamName'],
+                        ev[ev_['eventId']] = dict(eid=ev_['eventId'], h=ev_['homeTeamName'], a=ev_['awayTeamName'],
                                                 tour=t['name'], cat=cat, t=st)
     return list(ev.values())
 
@@ -359,15 +359,15 @@ def main():
     try:
         get_json('https://www.football.com/api/ng/factsCenter/pcUpcomingEvents'
                  '?sportId=sr%3Asport%3A1&marketId=1&pageSize=1&pageNum=1')['data']['tournaments']
-    except Exception as e:
-        print('health check failed:', e)
+    except Exception as ex:
+        print('health check failed:', ex)
         ok = False
     if ok:
         msgs += misprice_msgs(st)
         try:
             msgs += quirky_msgs(st)
-        except Exception as e:
-            print('quirky failed', e)
+        except Exception as ex:
+            print('quirky failed', ex)
     for m in msgs:
         tg(m)
     health(st, ok)
