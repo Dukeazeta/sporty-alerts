@@ -231,7 +231,7 @@ if __name__ == '__main__':
         except Exception as ex:
             print(time.strftime('%H:%M:%S'), 'scan failed:', ex, flush=True)
             rows = None
-        if rows is not None and MAXWIN and not started_scan:
+        if rows is not None and MAXWIN and not started_scan and "--chained" in sys.argv:
             # On (re)start, games already past minute 8 have had their early windows: skip them,
             # so a restart mid-match never sends that game's later windows.
             started_scan = True

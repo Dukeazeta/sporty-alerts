@@ -40,7 +40,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          HELLO: ${{ inputs.chained != 'true' && '--hello' || '' }}
+          HELLO: ${{ inputs.chained != 'true' && '--hello' || '--chained' }}
         run: python -u livebook.py --watch --every 1 --telegram --nostopmsg $HELLO --maxwin "${{ inputs.maxwin }}" --hours "${{ inputs.hours }}"
       - name: Start the next run
         if: ${{ !cancelled() }}
