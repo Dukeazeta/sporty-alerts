@@ -1,0 +1,49 @@
+name: hunt
+# Hunts odd markets on one competition. Runs until cancelled: each run watches for ~5.8 h (GitHub's limit is 6 h), then starts the next one.
+# To stop it: cancel the running "hunt" run in the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      comp:
+        description: 'Competition name to hunt (part of the name is enough)'
+        default: 'Conference League'
+      hours:
+        description: 'Hours per run before it restarts itself (max 5.8)'
+        default: '5.8'
+      chained:
+        description: 'Set automatically when a run restarts itself'
+        default: 'false'
+concurrency:
+  group: hunt
+  cancel-in-progress: true
+permissions:
+  actions: write
+  contents: read
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      TZ: Africa/Lagos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore saved Telegram chat
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-hunt-${{ github.run_id }}
+          restore-keys: state-
+      - name: Hunt markets and send codes
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          HELLO: ${{ inputs.chained != 'true' && '--hello' || '' }}
+        run: python -u hunt.py --telegram $HELLO --comp "${{ inputs.comp }}" --hours "${{ inputs.hours }}"
+      - name: Start the next run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run hunt --ref "${{ github.ref_name }}" -f comp="${{ inputs.comp }}" -f hours="${{ inputs.hours }}" -f chained=true
