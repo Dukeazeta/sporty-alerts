@@ -1,0 +1,41 @@
+name: track
+# Follows one booking code and sends Telegram alerts: goals, sub-goal signs, legs won/lost, full times, final result.
+# Stops by itself when every leg is graded. To stop early: cancel the run in the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: 'Booking code to track'
+        default: 'RCZTN8'
+      stake:
+        description: 'Stake in naira (for the payout line, 0 to skip)'
+        default: '200'
+concurrency:
+  group: track-${{ inputs.code }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      TZ: Africa/Lagos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore saved Telegram chat
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-track-${{ github.run_id }}
+          restore-keys: |
+            state-hunt-
+            state-
+      - name: Track the code
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -u track.py --telegram --code "${{ inputs.code }}" --stake "${{ inputs.stake }}" --hours 5.5 --every 30
