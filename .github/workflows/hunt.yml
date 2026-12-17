@@ -35,13 +35,21 @@ jobs:
         with:
           path: state
           key: state-hunt-${{ github.run_id }}
-          restore-keys: state-
+          restore-keys: |
+            state-hunt-
+            state-
       - name: Hunt markets and send codes
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           HELLO: ${{ inputs.chained != 'true' && '--hello' || '' }}
         run: python -u hunt.py --telegram $HELLO --comp "${{ inputs.comp }}" --hours "${{ inputs.hours }}"
+      - name: Save hunter memory
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: state-hunt-${{ github.run_id }}
       - name: Start the next run
         if: ${{ !cancelled() }}
         env:

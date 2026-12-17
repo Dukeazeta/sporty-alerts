@@ -85,7 +85,26 @@ def main():
     if not G:
         say(f'⚠️ Hunter: no <b>{q(COMP)}</b> games found in the next 48 h.')
         return
-    baseline, booked = None, {}
+    import os
+    os.makedirs('state', exist_ok=True)
+    SP = 'state/hunt.json'
+    try:
+        st = json.load(open(SP)).get(COMP, {})
+    except Exception:
+        st = {}
+    baseline = set(st['baseline']) if st.get('baseline') else None
+    booked = {tuple(k.split('||', 1)): frozenset(tuple(x) for x in v) for k, v in st.get('booked', {}).items()}
+    if baseline:
+        print('restored baseline', len(baseline), 'and', len(booked), 'booked codes', flush=True)
+
+    def save():
+        try:
+            allst = json.load(open(SP))
+        except Exception:
+            allst = {}
+        allst[COMP] = {'baseline': sorted(baseline or []),
+                       'booked': {'||'.join(k): sorted(list(x) for x in v) for k, v in booked.items()}}
+        json.dump(allst, open(SP, 'w'))
     last_list = time.time()
     if '--hello' in sys.argv:
         say(f'🔎 <b>Hunter started</b> on {len(G)} {q(COMP)} games. Hunting: no red card, '
@@ -125,11 +144,16 @@ def main():
                                                           outcomeId=o['id']).items() if v})
         if baseline is None:
             baseline = set(seen)
+            save()
             print(time.strftime('%H:%M:%S'), 'baseline', len(baseline), 'market types', flush=True)
         else:
-            for mid in sorted(set(seen) - baseline):
-                baseline.add(mid)
-                say(f'🆕 <b>New market on {q(COMP)}</b>: {q(names[mid])} (id {mid}) on {len(seen[mid])} game(s)')
+            new = sorted(set(seen) - baseline, key=lambda m: -len(seen[m]))
+            if new:
+                baseline.update(new)
+                save()
+                for i in range(0, len(new), 40):
+                    say(f'🆕 <b>{len(new)} new option(s) on {q(COMP)}</b>\n' + '\n'.join(
+                        f'• {q(names[m])} (id {m}) on {len(seen[m])} game(s)' for m in new[i:i + 40]))
         for key, legs in hits.items():
             ids = frozenset((k, l['from']) for k, l in legs.items())
             if booked.get(key) == ids or (key in booked and ids <= booked[key]):
@@ -144,6 +168,7 @@ def main():
             if not code:
                 continue
             booked[key] = ids
+            save()
             tot = 1.0
             for l in legs.values():
                 tot *= l['odds']
